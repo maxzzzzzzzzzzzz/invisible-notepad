@@ -1,0 +1,29 @@
+{
+  "env": {
+    "browser": true,
+    "es2021": true,
+    "node": true
+  },
+  "extends": "eslint:recommended",
+  "parserOptions": {
+    "ecmaVersion": "latest",
+    "sourceType": "module"
+  },
+  "rules": {
+    "indent": ["error", 2],
+    "linebreak-style": "off",
+    "quotes": ["error", "single"],
+    "semi": ["error", "always"],
+    "no-console": "off",
+    "no-unused-vars": "warn",
+    "eqeqeq": ["error", "always"],
+    "curly": ["warn", "all"],
+    "no-control-regex": "off"
+  },
+  "ignorePatterns": [
+    "node_modules/",
+    "dist/",
+    "src/renderer/vendor/",
+    "package-lock.json"
+  ]
+}

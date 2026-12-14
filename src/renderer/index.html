@@ -1,0 +1,263 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:;"
+    />
+    <title>Invisible Notepad</title>
+    <link rel="stylesheet" href="./vendor/quill/quill.snow.css" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="app" id="appRoot">
+      <header class="topbar">
+        <div class="title-wrap">
+          <div class="title-row">
+            <div class="title">Invisible Notepad</div>
+            <div
+              class="status-pill"
+              id="protectionStatus"
+              title="When enabled, this window is excluded from screen capture on supported Windows versions."
+            >
+              <span class="dot"></span>
+              <span id="protectionStatusText">Capture Protected</span>
+            </div>
+          </div>
+          <div class="subtitle" id="subtitleText">Private notes for full-screen recording</div>
+        </div>
+        <div class="topbar-actions">
+          <button
+            id="focusModeBtn"
+            class="icon-btn"
+            title="Focus mode (compact UI)"
+            aria-label="Focus mode"
+            aria-pressed="false"
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+            >
+              <path d="M8 3H5a2 2 0 0 0-2 2v3" />
+              <path d="M21 8V5a2 2 0 0 0-2-2h-3" />
+              <path d="M3 16v3a2 2 0 0 0 2 2h3" />
+              <path d="M16 21h3a2 2 0 0 0 2-2v-3" />
+            </svg>
+          </button>
+          <button
+            id="settingsBtn"
+            class="icon-btn"
+            title="Settings"
+            aria-label="Settings"
+            aria-expanded="false"
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <circle cx="12" cy="12" r="3"></circle>
+              <path
+                d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1.04 1.55V21a2 2 0 0 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1.04H3a2 2 0 0 1 0-4h.09A1.7 1.7 0 0 0 4.64 8.85a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-.04h.1A1.7 1.7 0 0 0 11.64 3H12a2 2 0 0 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9a1.7 1.7 0 0 0 1.55 1.04H21a2 2 0 0 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z"
+              ></path>
+            </svg>
+          </button>
+        </div>
+      </header>
+
+      <section class="tabs-bar" aria-label="Notes tabs">
+        <div id="tabsList" class="tabs-list"></div>
+        <div class="tabs-actions">
+          <button
+            id="undoCloseTabBtn"
+            class="tab-action-btn"
+            title="Undo close tab"
+            aria-label="Undo close tab"
+          >
+            ↶
+          </button>
+          <button
+            id="duplicateTabBtn"
+            class="tab-action-btn"
+            title="Duplicate current tab"
+            aria-label="Duplicate current tab"
+          >
+            ⎘
+          </button>
+          <button id="newTabBtn" class="tab-add-btn" title="New note tab" aria-label="New note tab">
+            +
+          </button>
+        </div>
+      </section>
+
+      <section id="settingsPanel" class="settings-panel" hidden>
+        <div class="settings-group">
+          <div class="settings-group-title">Window</div>
+          <div class="settings-row">
+            <label class="toggle"
+              ><input type="checkbox" id="alwaysOnTopToggle" /><span>Always on top</span></label
+            >
+            <label class="toggle"
+              ><input type="checkbox" id="protectionToggle" /><span>Hide from capture</span></label
+            >
+            <label class="toggle"
+              ><input type="checkbox" id="openAtLoginToggle" /><span
+                >Start with Windows</span
+              ></label
+            >
+          </div>
+          <div class="settings-row">
+            <label class="opacity-control">
+              <span>Opacity</span>
+              <input type="range" id="opacityRange" min="40" max="100" value="100" />
+              <span id="opacityValue" class="opacity-value">100%</span>
+            </label>
+            <button id="miniModeBtn" class="small-btn" type="button">Mini window</button>
+            <button id="normalModeBtn" class="small-btn" type="button">Normal size</button>
+          </div>
+        </div>
+
+        <div class="settings-group">
+          <div class="settings-group-title">Appearance</div>
+          <div class="settings-row">
+            <label class="toggle"
+              ><input type="checkbox" id="showToolbarToggle" checked /><span
+                >Show toolbar</span
+              ></label
+            >
+            <label class="toggle"
+              ><input type="checkbox" id="compactModeToggle" /><span>Compact mode</span></label
+            >
+            <label class="toggle"
+              ><input type="checkbox" id="framelessToggle" /><span
+                >Frameless (restart required)</span
+              ></label
+            >
+          </div>
+          <div class="settings-row">
+            <label class="font-size-control">
+              <span>Font size</span>
+              <input type="range" id="fontSizeRange" min="12" max="24" value="15" />
+              <span id="fontSizeValue" class="opacity-value">15px</span>
+            </label>
+          </div>
+        </div>
+
+        <div class="settings-group">
+          <div class="settings-group-title">Hotkey</div>
+          <div class="settings-row">
+            <label class="hotkey-control">
+              <span>Show/hide</span>
+              <input
+                type="text"
+                id="hotkeyInput"
+                class="hotkey-input"
+                placeholder="CommandOrControl+Shift+N"
+                spellcheck="false"
+              />
+              <button id="saveHotkeyBtn" class="small-btn" type="button">Save</button>
+            </label>
+          </div>
+          <div class="settings-hint">
+            Example: <code>CommandOrControl+Shift+N</code> or <code>CommandOrControl+Alt+N</code>
+          </div>
+        </div>
+
+        <div class="settings-group">
+          <div class="settings-group-title">Notes & Backup</div>
+          <div class="settings-row buttons-row">
+            <button id="exportTxtBtn" class="small-btn" type="button">Export TXT</button>
+            <button id="exportMdBtn" class="small-btn" type="button">Export MD</button>
+            <button id="exportJsonBtn" class="small-btn" type="button">Export JSON</button>
+            <button id="exportAllJsonBtn" class="small-btn" type="button">Export All (JSON)</button>
+            <button id="importBtn" class="small-btn" type="button">Import</button>
+          </div>
+          <div class="settings-row buttons-row">
+            <button id="backupNowBtn" class="small-btn" type="button">Backup now</button>
+            <select id="backupSelect" class="backup-select" title="Available backups"></select>
+            <button id="restoreBackupBtn" class="small-btn" type="button">Restore backup</button>
+            <button id="openBackupsBtn" class="small-btn" type="button">Open backups folder</button>
+          </div>
+          <div class="settings-hint">
+            Exports save the current note. "Export All (JSON)" and backups include all tabs.
+          </div>
+        </div>
+
+        <div class="settings-group">
+          <div class="settings-group-title">About</div>
+          <div class="about-row">
+            <div id="aboutText" class="settings-hint">Invisible Notepad</div>
+            <button id="refreshAboutBtn" class="small-btn" type="button">Refresh</button>
+          </div>
+        </div>
+      </section>
+
+      <main class="editor-shell">
+        <div id="toolbar">
+          <span class="ql-formats">
+            <select class="ql-header">
+              <option selected></option>
+              <option value="1">H1</option>
+              <option value="2">H2</option>
+              <option value="3">H3</option>
+            </select>
+            <select class="ql-size">
+              <option value="small">Small</option>
+              <option selected>Normal</option>
+              <option value="large">Large</option>
+            </select>
+          </span>
+          <span class="ql-formats">
+            <button class="ql-bold"></button>
+            <button class="ql-italic"></button>
+            <button class="ql-underline"></button>
+            <button class="ql-strike"></button>
+          </span>
+          <span class="ql-formats">
+            <button class="ql-list" value="ordered"></button>
+            <button class="ql-list" value="bullet"></button>
+            <button class="ql-list" value="check"></button>
+          </span>
+          <span class="ql-formats">
+            <button class="ql-blockquote"></button>
+            <button class="ql-code-block"></button>
+            <button class="ql-link"></button>
+          </span>
+          <span class="ql-formats">
+            <select class="ql-color"></select>
+            <select class="ql-background"></select>
+            <button class="ql-clean"></button>
+          </span>
+        </div>
+        <div id="editor" class="editor"></div>
+        <div id="editorFallback" class="editor-fallback" hidden>
+          Editor failed to load. Make sure dependencies are installed (<code>npm install</code>).
+        </div>
+      </main>
+
+      <footer class="footer">
+        <div class="footer-left">
+          <div class="hint">
+            Hotkey: <kbd id="hotkeyHint">Ctrl+Shift+N</kbd> <span class="muted">(show/hide)</span>
+          </div>
+        </div>
+        <div class="save-status" id="saveStatus">Ready</div>
+      </footer>
+    </div>
+
+    <script src="./vendor/quill/quill.js"></script>
+    <script src="./renderer.js"></script>
+  </body>
+</html>

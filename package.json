@@ -1,0 +1,68 @@
+{
+  "name": "invisible-notepad",
+  "productName": "Invisible Notepad",
+  "version": "0.1.0",
+  "description": "A capture-invisible rich-text notepad for screen recording and screen sharing.",
+  "main": "src/main/main.js",
+  "author": "Maximilian Onwusa",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/maxzzzzzzzzzzzz/invisible-notepad.git"
+  },
+  "bugs": {
+    "url": "https://github.com/maxzzzzzzzzzzzz/invisible-notepad/issues"
+  },
+  "homepage": "https://github.com/maxzzzzzzzzzzzz/invisible-notepad#readme",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron .",
+    "build": "set CSC_IDENTITY_AUTO_DISCOVERY=false&& electron-builder --win",
+    "build:portable": "set CSC_IDENTITY_AUTO_DISCOVERY=false&& electron-builder --win portable",
+    "lint": "eslint src/",
+    "lint:fix": "eslint src/ --fix",
+    "test": "jest",
+    "test:watch": "jest --watch"
+  },
+  "dependencies": {
+    "quill": "^2.0.3"
+  },
+  "devDependencies": {
+    "electron": "^31.3.1",
+    "electron-builder": "^24.13.3",
+    "eslint": "^8.57.0",
+    "jest": "^29.7.0",
+    "prettier": "^3.3.3"
+  },
+  "build": {
+    "appId": "com.entirelyme.invisiblenotepad",
+    "productName": "Invisible Notepad",
+    "directories": {
+      "output": "dist",
+      "buildResources": "assets"
+    },
+    "files": [
+      "src/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "win": {
+      "icon": "assets/icon.png",
+      "signAndEditExecutable": false,
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Invisible Notepad"
+    }
+  }
+}
