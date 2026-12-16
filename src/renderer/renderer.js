@@ -49,6 +49,665 @@ let tabsState = [];
 let lastSavedSignature = '';
 let lastClosedTab = null; // { tab, index }
 let dragTabId = null;
+let savedRange = null;
+
+const FONT_SIZE_WHITELIST = [
+  '10px',
+  '12px',
+  '14px',
+  '16px',
+  '18px',
+  '20px',
+  '24px',
+  '28px',
+  '32px',
+  '36px',
+  '48px',
+  '72px',
+];
+
+function clampFontSize(value) {
+  const n = Math.round(Number(value));
+  if (!Number.isFinite(n)) {
+    return 16;
+  }
+  return Math.min(96, Math.max(8, n));
+}
+
+function normalizeSizeValue(value) {
+  if (!value) {
+    return null;
+  }
+  if (typeof value === 'number') {
+    return `${clampFontSize(value)}px`;
+  }
+  const s = String(value).trim().toLowerCase();
+  // Map legacy Quill class-based sizes to px
+  if (s === 'small') {
+    return '12px';
+  }
+  if (s === 'normal' || s === 'false') {
+    return null;
+  }
+  if (s === 'large') {
+    return '20px';
+  }
+  if (s === 'huge') {
+    return '32px';
+  }
+  const m = s.match(/(\d+(?:\.\d+)?)/);
+  if (!m) {
+    return null;
+  }
+  return `${clampFontSize(m[1])}px`;
+}
+
+function normalizeDeltaSizes(content) {
+  if (!content || !Array.isArray(content.ops)) {
+    return content;
+  }
+  return {
+    ...content,
+    ops: content.ops.map((op) => {
+      if (!op || !op.attributes || !op.attributes.size) {
+        return op;
+      }
+      const mapped = normalizeSizeValue(op.attributes.size);
+      const attrs = { ...op.attributes };
+      if (mapped) {
+        attrs.size = mapped;
+      } else {
+        delete attrs.size;
+      }
+      return { ...op, attributes: attrs };
+    }),
+  };
+}
+
+function ensureSizeWhitelist(sizePx) {
+  const Size = Quill.import('attributors/style/size');
+  const current = Array.isArray(Size.whitelist) ? Size.whitelist.slice() : [];
+  if (!current.includes(sizePx)) {
+    current.push(sizePx);
+    // keep sorted numeric
+    current.sort((a, b) => parseFloat(a) - parseFloat(b));
+    Size.whitelist = current;
+  }
+}
+
+function getCurrentRange() {
+  if (!quill) {
+    return null;
+  }
+  const sel = quill.getSelection();
+  if (sel) {
+    return sel;
+  }
+  if (savedRange) {
+    return savedRange;
+  }
+  const len = quill.getLength();
+  return { index: Math.max(0, len - 1), length: 0 };
+}
+
+function applyFontSize(sizePx, source = 'user') {
+  if (!quill) {
+    return;
+  }
+  const normalized = normalizeSizeValue(sizePx);
+  if (!normalized) {
+    return;
+  }
+  ensureSizeWhitelist(normalized);
+  const range = getCurrentRange();
+  if (!range) {
+    return;
+  }
+  if (range.length === 0) {
+    // set format for future typing / caret position
+    quill.format('size', normalized, source);
+  } else {
+    quill.formatText(range.index, range.length, 'size', normalized, source);
+  }
+  // keep toolbar widgets in sync
+  syncFontSizeControls(normalized);
+  // restore focus so user can continue editing
+  quill.focus();
+  if (range.length > 0) {
+    quill.setSelection(range.index, range.length, 'silent');
+  }
+}
+
+function syncFontSizeControls(sizePx) {
+  const normalized = normalizeSizeValue(sizePx) || '16px';
+  const numberInput = document.getElementById('fontSizeNumber');
+  if (numberInput && document.activeElement !== numberInput) {
+    numberInput.value = String(parseInt(normalized, 10));
+  }
+  // Sync the Quill size picker display manually (Quill may not know dynamic values)
+  const sizePicker = document.querySelector('#toolbar .ql-size.ql-picker');
+  if (sizePicker) {
+    const label = sizePicker.querySelector('.ql-picker-label');
+    if (label) {
+      label.setAttribute('data-value', normalized);
+      // Quill sets data-label via CSS/content; also set attribute for clarity
+      label.setAttribute('data-label', normalized);
+    }
+    sizePicker.querySelectorAll('.ql-picker-item').forEach((item) => {
+      item.classList.toggle('ql-selected', item.getAttribute('data-value') === normalized);
+    });
+  }
+}
+
+function syncToolbarToSelection(range) {
+  if (!quill || !range) {
+    return;
+  }
+  const formats = quill.getFormat(range.index, range.length || 0);
+  const size = normalizeSizeValue(formats.size) || '16px';
+  syncFontSizeControls(size);
+}
+
+function readFileAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error || new Error('Failed to read file'));
+    reader.readAsDataURL(file);
+  });
+}
+
+function insertImageFromFile(file) {
+  if (!file || !file.type || !file.type.startsWith('image/')) {
+    return;
+  }
+  readFileAsDataUrl(file)
+    .then((dataUrl) => {
+      insertImageDataUrl(dataUrl);
+    })
+    .catch((err) => {
+      console.error('Image insert failed:', err);
+      setSaveStatus('Image insert failed', 'error');
+    });
+}
+
+function insertImageDataUrl(dataUrl) {
+  if (!quill || !dataUrl) {
+    return;
+  }
+  const range = getCurrentRange() || { index: quill.getLength() - 1, length: 0 };
+  quill.insertEmbed(range.index, 'image', dataUrl, 'user');
+  quill.setSelection(range.index + 1, 0, 'silent');
+  quill.focus();
+  setTimeout(() => attachImageHandlers(), 0);
+}
+
+function setupImageDnD() {
+  if (!quill) {
+    return;
+  }
+  const root = quill.root;
+
+  // Allow dropping image files into the editor
+  root.addEventListener('dragover', (e) => {
+    if (e.dataTransfer && Array.from(e.dataTransfer.types || []).includes('Files')) {
+      e.preventDefault();
+    }
+  });
+  root.addEventListener('drop', (e) => {
+    if (!e.dataTransfer || !e.dataTransfer.files || !e.dataTransfer.files.length) {
+      return;
+    }
+    const imageFiles = Array.from(e.dataTransfer.files).filter(
+      (f) => f.type && f.type.startsWith('image/')
+    );
+    if (!imageFiles.length) {
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    // place caret at drop point if possible
+    const range = getRangeFromPoint(e.clientX, e.clientY);
+    if (range) {
+      quill.setSelection(range.index, 0, 'silent');
+      savedRange = range;
+    }
+    imageFiles.forEach((f) => insertImageFromFile(f));
+  });
+
+  // Also handle paste of image files
+  root.addEventListener('paste', (e) => {
+    const items = e.clipboardData && e.clipboardData.items;
+    if (!items) {
+      return;
+    }
+    const imageItems = Array.from(items).filter((it) => it.type && it.type.indexOf('image/') === 0);
+    if (!imageItems.length) {
+      return;
+    } // let Quill handle normal paste
+    // If there is also text/html or text/plain, prefer normal paste; image-only paste handled here.
+    const hasText = Array.from(items).some(
+      (it) => it.type === 'text/plain' || it.type === 'text/html'
+    );
+    if (hasText) {
+      return;
+    }
+    e.preventDefault();
+    imageItems.forEach((it) => {
+      const file = it.getAsFile();
+      if (file) {
+        insertImageFromFile(file);
+      }
+    });
+  });
+}
+
+function getRangeFromPoint(x, y) {
+  if (!quill || (!document.caretRangeFromPoint && !document.caretPositionFromPoint)) {
+    return null;
+  }
+  let node;
+  let offset = 0;
+  if (document.caretRangeFromPoint) {
+    const domRange = document.caretRangeFromPoint(x, y);
+    if (!domRange) {
+      return null;
+    }
+    node = domRange.startContainer;
+    offset = domRange.startOffset;
+  } else if (document.caretPositionFromPoint) {
+    const pos = document.caretPositionFromPoint(x, y);
+    if (!pos) {
+      return null;
+    }
+    node = pos.offsetNode;
+    offset = pos.offset;
+  }
+  if (!node) {
+    return null;
+  }
+  // Walk up to find a blot node
+  let el = node.nodeType === 3 ? node.parentNode : node;
+  while (el && el !== quill.root && !el.__blot) {
+    el = el.parentNode;
+  }
+  try {
+    // Fallback: use Quill's find + index
+    const blot = Quill.find(node, true);
+    if (blot) {
+      let index = quill.getIndex(blot);
+      if (typeof index === 'number') {
+        // approximate offset for text nodes
+        if (node.nodeType === 3) {
+          index += Math.min(offset, (node.textContent || '').length);
+        }
+        return { index, length: 0 };
+      }
+    }
+  } catch (_) {
+    /* ignore */
+  }
+  return null;
+}
+
+let selectedImage = null;
+let imageResizeState = null;
+
+function deselectImage() {
+  if (selectedImage) {
+    selectedImage.classList.remove('img-selected');
+  }
+  selectedImage = null;
+  const overlay = document.getElementById('imageResizeOverlay');
+  if (overlay) {
+    overlay.style.display = 'none';
+  }
+}
+
+function selectImage(img) {
+  if (!img) {
+    return;
+  }
+  if (selectedImage === img) {
+    positionImageOverlay(img);
+    return;
+  }
+  deselectImage();
+  selectedImage = img;
+  img.classList.add('img-selected');
+  positionImageOverlay(img);
+}
+
+function positionImageOverlay(img) {
+  const overlay = document.getElementById('imageResizeOverlay');
+  if (!overlay || !img || !quill) {
+    return;
+  }
+  const container = quill.root.parentElement; // .ql-container
+  if (!container) {
+    return;
+  }
+  const containerRect = container.getBoundingClientRect();
+  const imgRect = img.getBoundingClientRect();
+  overlay.style.display = 'block';
+  overlay.style.left = imgRect.left - containerRect.left + container.scrollLeft + 'px';
+  overlay.style.top = imgRect.top - containerRect.top + container.scrollTop + 'px';
+  overlay.style.width = imgRect.width + 'px';
+  overlay.style.height = imgRect.height + 'px';
+}
+
+function ensureImageOverlay() {
+  let overlay = document.getElementById('imageResizeOverlay');
+  if (overlay) {
+    return overlay;
+  }
+  const editorShell = document.querySelector('.editor-shell');
+  const editor = document.getElementById('editor');
+  if (!editorShell || !editor) {
+    return null;
+  }
+
+  overlay = document.createElement('div');
+  overlay.id = 'imageResizeOverlay';
+  overlay.className = 'image-resize-overlay';
+  overlay.style.display = 'none';
+  overlay.innerHTML = `
+    <div class="img-handle img-handle-nw" data-handle="nw"></div>
+    <div class="img-handle img-handle-ne" data-handle="ne"></div>
+    <div class="img-handle img-handle-sw" data-handle="sw"></div>
+    <div class="img-handle img-handle-se" data-handle="se"></div>
+    <button type="button" class="img-delete-btn" id="imgDeleteBtn" title="Remove image">×</button>
+    <div class="img-move-hint">drag to move</div>
+  `;
+  // position overlay relative to editor container
+  const container = editor.closest('.ql-container') || editor;
+  container.style.position = 'relative';
+  container.appendChild(overlay);
+
+  overlay.addEventListener('mousedown', (e) => {
+    const handle = e.target.closest('[data-handle]');
+    const delBtn = e.target.closest('#imgDeleteBtn');
+    if (delBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      deleteSelectedImage();
+      return;
+    }
+    if (!handle || !selectedImage) {
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    const rect = selectedImage.getBoundingClientRect();
+    imageResizeState = {
+      handle: handle.dataset.handle,
+      startX: e.clientX,
+      startY: e.clientY,
+      startW: rect.width,
+      startH: rect.height,
+      aspect: rect.width / Math.max(1, rect.height),
+    };
+    document.addEventListener('mousemove', onImageResizeMove);
+    document.addEventListener('mouseup', onImageResizeEnd);
+  });
+
+  // Clicking the overlay background starts a move (drag image within text)
+  overlay.addEventListener('dragstart', (e) => e.preventDefault());
+
+  return overlay;
+}
+
+function onImageResizeMove(e) {
+  if (!imageResizeState || !selectedImage) {
+    return;
+  }
+  const { handle, startX, startY, startW } = imageResizeState;
+  let dx = e.clientX - startX;
+  let dy = e.clientY - startY;
+  // Use dominant axis; keep aspect ratio by using width only (height auto)
+  if (handle === 'se' || handle === 'ne') {
+    // right side
+  } else {
+    dx = -dx;
+  }
+  if (handle === 'sw' || handle === 'se') {
+    // bottom side
+  } else {
+    dy = -dy;
+  }
+  const delta = Math.abs(dx) > Math.abs(dy) ? dx : dy;
+  let newW = Math.max(40, startW + delta);
+  // clamp to editor width
+  const editor = document.getElementById('editor');
+  if (editor) {
+    const maxW = Math.max(80, editor.clientWidth - 40);
+    if (newW > maxW) {
+      newW = maxW;
+    }
+  }
+  selectedImage.style.width = `${Math.round(newW)}px`;
+  selectedImage.style.height = 'auto';
+  selectedImage.setAttribute('width', String(Math.round(newW)));
+  selectedImage.removeAttribute('height');
+  positionImageOverlay(selectedImage);
+}
+
+function onImageResizeEnd() {
+  document.removeEventListener('mousemove', onImageResizeMove);
+  document.removeEventListener('mouseup', onImageResizeEnd);
+  if (imageResizeState && selectedImage) {
+    // Persist size into the blot's DOM attributes so Quill keeps it
+    const w = Math.round(selectedImage.getBoundingClientRect().width);
+    selectedImage.setAttribute('width', String(w));
+    selectedImage.style.width = w + 'px';
+    selectedImage.style.height = 'auto';
+    // Trigger a Quill change so it saves
+    // Force a no-op-ish user change by re-setting selection; better: emit text-change via API
+    const range = getCurrentRange();
+    if (range) {
+      quill.setSelection(range.index, range.length, 'silent');
+    }
+    scheduleSave();
+  }
+  imageResizeState = null;
+}
+
+function deleteSelectedImage() {
+  if (!quill || !selectedImage) {
+    return;
+  }
+  try {
+    const blot = Quill.find(selectedImage);
+    if (blot) {
+      const index = quill.getIndex(blot);
+      quill.deleteText(index, 1, 'user');
+      deselectImage();
+      return;
+    }
+  } catch (e) {
+    console.error('Image delete failed:', e);
+  }
+  // fallback
+  selectedImage.remove();
+  deselectImage();
+  scheduleSave();
+}
+
+function attachImageHandlers() {
+  if (!quill) {
+    return;
+  }
+  ensureImageOverlay();
+  const imgs = quill.root.querySelectorAll('img');
+  imgs.forEach((img) => {
+    if (img.__invisibleNotepadBound) {
+      return;
+    }
+    img.__invisibleNotepadBound = true;
+    img.style.cursor = 'pointer';
+    img.setAttribute('draggable', 'true');
+
+    img.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      selectImage(img);
+    });
+
+    // Drag to move within editor (reposition by drop point)
+    img.addEventListener('dragstart', (e) => {
+      selectImage(img);
+      e.dataTransfer.effectAllowed = 'move';
+      try {
+        const blot = Quill.find(img);
+        if (blot) {
+          const index = quill.getIndex(blot);
+          e.dataTransfer.setData('application/x-invisible-image-index', String(index));
+          // also set plain text so external drops don't get confused
+          e.dataTransfer.setData('text/plain', '');
+        }
+      } catch (_) {
+        /* ignore */
+      }
+    });
+  });
+}
+
+function setupImageMoveDrop() {
+  if (!quill) {
+    return;
+  }
+  const root = quill.root;
+  root.addEventListener(
+    'drop',
+    (e) => {
+      const idxStr =
+        e.dataTransfer && e.dataTransfer.getData('application/x-invisible-image-index');
+      if (idxStr === '' || idxStr === null || idxStr === undefined) {
+        return;
+      } // not an internal image move
+      // if it's a file drop handled elsewhere, skip
+      const fromIndex = parseInt(idxStr, 10);
+      if (!Number.isFinite(fromIndex)) {
+        return;
+      }
+      e.preventDefault();
+      e.stopPropagation();
+
+      const dropRange = getRangeFromPoint(e.clientX, e.clientY);
+      let toIndex = dropRange ? dropRange.index : quill.getLength() - 1;
+
+      try {
+        // Get delta slice for the image embed
+        const delta = quill.getContents(fromIndex, 1);
+        if (!delta || !delta.ops || !delta.ops.length) {
+          return;
+        }
+        const op = delta.ops[0];
+        if (!op.insert || typeof op.insert !== 'object' || !op.insert.image) {
+          return;
+        }
+
+        // Capture current size/style from the DOM image so we can preserve it.
+        let srcW = null;
+        let srcH = null;
+        let srcStyleWidth = null;
+        try {
+          const [leaf] = quill.getLeaf(fromIndex);
+          if (leaf && leaf.domNode && leaf.domNode.tagName === 'IMG') {
+            srcW = leaf.domNode.getAttribute('width');
+            srcH = leaf.domNode.getAttribute('height');
+            srcStyleWidth = leaf.domNode.style.width || null;
+          }
+        } catch (_) {
+          /* ignore */
+        }
+
+        // Adjust target index if removing before target
+        if (toIndex > fromIndex) {
+          toIndex -= 1;
+        }
+        if (toIndex < 0) {
+          toIndex = 0;
+        }
+
+        quill.deleteText(fromIndex, 1, 'user');
+        quill.insertEmbed(toIndex, 'image', op.insert.image, 'user');
+
+        setTimeout(() => {
+          attachImageHandlers();
+          // try to re-select the moved image near toIndex and restore size
+          try {
+            const [newLeaf] = quill.getLeaf(toIndex);
+            const img =
+              newLeaf && newLeaf.domNode && newLeaf.domNode.tagName === 'IMG'
+                ? newLeaf.domNode
+                : null;
+            if (img) {
+              if (srcStyleWidth) {
+                img.style.width = srcStyleWidth;
+              }
+              if (srcW) {
+                img.setAttribute('width', srcW);
+              }
+              if (srcH) {
+                img.setAttribute('height', srcH);
+              }
+              if (srcStyleWidth || srcW) {
+                img.style.height = 'auto';
+              }
+              selectImage(img);
+            }
+          } catch (_) {
+            /* ignore */
+          }
+          scheduleSave();
+        }, 0);
+      } catch (err) {
+        console.error('Image move failed:', err);
+      }
+    },
+    true
+  ); // capture to intercept before other handlers
+}
+
+function insertTable() {
+  if (!quill) {
+    return;
+  }
+  const rowsRaw = window.prompt('Number of rows:', '3');
+  if (rowsRaw === null) {
+    return;
+  }
+  const colsRaw = window.prompt('Number of columns:', '3');
+  if (colsRaw === null) {
+    return;
+  }
+  const rows = Math.min(20, Math.max(1, parseInt(rowsRaw, 10) || 0));
+  const cols = Math.min(10, Math.max(1, parseInt(colsRaw, 10) || 0));
+  if (!rows || !cols) {
+    return;
+  }
+  const table = quill.getModule('table');
+  if (table && typeof table.insertTable === 'function') {
+    table.insertTable(rows, cols);
+    quill.focus();
+    scheduleSave();
+  } else {
+    // Fallback: insert a basic HTML table
+    const range = getCurrentRange() || { index: quill.getLength() - 1, length: 0 };
+    let html = '<table><tbody>';
+    for (let r = 0; r < rows; r++) {
+      html += '<tr>';
+      for (let c = 0; c < cols; c++) {
+        html += r === 0 ? '<td><strong>Header</strong></td>' : '<td><br></td>';
+      }
+      html += '</tr>';
+    }
+    html += '</tbody></table><p><br></p>';
+    quill.clipboard.dangerouslyPasteHTML(range.index, html, 'user');
+    scheduleSave();
+  }
+}
 
 function setSaveStatus(text, cls) {
   saveStatusEl.textContent = text;
@@ -178,9 +837,10 @@ function setEditorContent(content) {
   }
   isHydrating = true;
   try {
+    deselectImage();
     const safe =
       content && typeof content === 'object' && Array.isArray(content.ops)
-        ? content
+        ? normalizeDeltaSizes(content)
         : { ops: [{ insert: '\n' }] };
     quill.setContents(safe, 'silent');
     quill.setSelection(Math.min(quill.getLength(), 0), 0, 'silent');
@@ -348,17 +1008,200 @@ function initEditor() {
     setSaveStatus('Editor unavailable', 'error');
     return null;
   }
+
+  // Use style-based size so we can support arbitrary px values (including numeric input).
+  const Size = Quill.import('attributors/style/size');
+  Size.whitelist = FONT_SIZE_WHITELIST.slice();
+  Quill.register(Size, true);
+
   const editor = new Quill('#editor', {
     theme: 'snow',
     placeholder: 'Write your talking points here...',
-    modules: { toolbar: '#toolbar', history: { delay: 1000, maxStack: 200, userOnly: true } },
+    modules: {
+      toolbar: {
+        container: '#toolbar',
+        handlers: {
+          // Override default link handler to preserve selection better
+          link: function (value) {
+            if (value) {
+              const range = this.quill.getSelection();
+              if (!range) {
+                return;
+              }
+              if (range.length === 0) {
+                const preview = window.prompt('Enter link URL:', 'https://');
+                if (!preview) {
+                  return;
+                }
+                this.quill.insertText(range.index, preview, { link: preview }, 'user');
+                this.quill.setSelection(range.index + preview.length, 0, 'silent');
+                return;
+              }
+              const href = window.prompt('Enter link URL:', 'https://');
+              if (!href) {
+                return;
+              }
+              this.quill.format('link', href, 'user');
+            } else {
+              this.quill.format('link', false, 'user');
+            }
+          },
+        },
+      },
+      history: { delay: 1000, maxStack: 200, userOnly: true },
+      table: true,
+      clipboard: {
+        // Keep pasted content but preserve formatting; Quill handles this well by default.
+        // matchVisual can cause weird spacing; leave default.
+      },
+    },
   });
+
+  // Track selection so toolbar actions can use it even if focus momentarily shifts.
+  editor.on('selection-change', (range) => {
+    if (range) {
+      savedRange = range;
+      syncToolbarToSelection(range);
+    }
+  });
+
   editor.on('text-change', (_delta, _old, source) => {
-    if (isHydrating || source !== 'user') {
+    if (isHydrating) {
       return;
     }
-    scheduleSave();
+    if (source === 'user') {
+      scheduleSave();
+    }
+    // Rebind image handlers when content changes (new images may appear)
+    attachImageHandlers();
   });
+
+  // Prevent toolbar mousedown from stealing focus/selection (main cause of "have to try multiple times").
+  const toolbar = document.getElementById('toolbar');
+  if (toolbar) {
+    toolbar.addEventListener('mousedown', (e) => {
+      const target = e.target;
+      if (!target) {
+        return;
+      }
+      // Allow the numeric font size input (and any explicit text/number inputs) to focus normally.
+      if (target.closest('input[type="number"], input[type="text"], input[type="color"]')) {
+        // but still save selection before focus moves
+        const sel = editor.getSelection();
+        if (sel) {
+          savedRange = sel;
+        }
+        return;
+      }
+      // For selects, buttons, pickers: prevent focus steal.
+      if (
+        target.closest(
+          'button, select, .ql-picker, .ql-picker-label, .ql-picker-item, .ql-color-picker, .ql-stroke, .ql-fill'
+        )
+      ) {
+        e.preventDefault();
+        // Ensure we keep a selection snapshot
+        const sel = editor.getSelection();
+        if (sel) {
+          savedRange = sel;
+        }
+      }
+    });
+
+    // When a picker item is clicked, restore selection before Quill applies format.
+    toolbar.addEventListener('click', (e) => {
+      const pickerItem = e.target.closest('.ql-picker-item, button.ql-color, button.ql-background');
+      if (pickerItem && savedRange) {
+        // Quill's handlers will run after; ensure range is current.
+        // If selection was lost, restore it.
+        const current = editor.getSelection();
+        if (!current && savedRange) {
+          editor.setSelection(savedRange.index, savedRange.length, 'silent');
+        }
+      }
+    });
+  }
+
+  // When the size dropdown changes (Quill's own picker), also sync numeric input.
+  editor.on(Quill.events.EDITOR_CHANGE, (eventName, ...args) => {
+    if (eventName === Quill.events.SELECTION_CHANGE) {
+      const [range] = args;
+      if (range) {
+        syncToolbarToSelection(range);
+      }
+    }
+  });
+
+  // Plain-text paste: preserve current inline formats (so highlight/size/color "go with present change").
+  // For rich HTML paste we keep source formatting (default Quill behavior).
+  editor.clipboard.addMatcher(Node.TEXT_NODE, (node, delta) => {
+    const sel = editor.getSelection();
+    const formats = sel ? editor.getFormat(sel.index, sel.length || 0) : {};
+    // Only apply when there are active inline formats and the delta is plain text inserts.
+    const inlineKeys = [
+      'bold',
+      'italic',
+      'underline',
+      'strike',
+      'color',
+      'background',
+      'size',
+      'font',
+      'code',
+      'link',
+    ];
+    const active = {};
+    inlineKeys.forEach((k) => {
+      if (formats[k]) {
+        active[k] = formats[k];
+      }
+    });
+    if (Object.keys(active).length === 0) {
+      return delta;
+    }
+    // Apply active formats to inserted text ops that don't already carry them
+    if (delta && Array.isArray(delta.ops)) {
+      delta.ops = delta.ops.map((op) => {
+        if (typeof op.insert === 'string') {
+          const attrs = { ...(op.attributes || {}) };
+          inlineKeys.forEach((k) => {
+            if (active[k] && (attrs[k] === null || attrs[k] === undefined)) {
+              attrs[k] = active[k];
+            }
+          });
+          return { ...op, attributes: Object.keys(attrs).length ? attrs : op.attributes };
+        }
+        return op;
+      });
+    }
+    return delta;
+  });
+
+  // Setup image interactions
+  setupImageDnD();
+  setupImageMoveDrop();
+  ensureImageOverlay();
+  attachImageHandlers();
+
+  // Deselect image when clicking elsewhere in editor
+  editor.root.addEventListener('click', (e) => {
+    const img = e.target.closest('img');
+    if (!img) {
+      deselectImage();
+    }
+  });
+  // Reposition overlay on scroll/resize
+  editor.root.addEventListener('scroll', () => {
+    if (selectedImage) {
+      positionImageOverlay(selectedImage);
+    }
+  });
+  window.addEventListener('resize', () => {
+    if (selectedImage) {
+      positionImageOverlay(selectedImage);
+    }
+  });
+
   return editor;
 }
 
@@ -410,7 +1253,8 @@ async function hydrate() {
     renderTabs();
     const active = getActiveTab();
     if (quill) {
-      const content = active ? active.content : { ops: [{ insert: '\n' }] };
+      const raw = active ? active.content : { ops: [{ insert: '\n' }] };
+      const content = normalizeDeltaSizes(raw);
       quill.setContents(content, 'silent');
       lastSavedSignature = getEditorSignature(content);
     }
@@ -452,6 +1296,93 @@ function wireUi() {
     });
     await window.api.setSettings({ compactMode: next });
   });
+
+  // --- Font size (numeric) ---
+  const fontSizeNumber = document.getElementById('fontSizeNumber');
+  if (fontSizeNumber) {
+    const commitFontSize = () => {
+      const sizePx = `${clampFontSize(fontSizeNumber.value)}px`;
+      fontSizeNumber.value = String(parseInt(sizePx, 10));
+      // restore selection before applying
+      if (savedRange) {
+        const current = quill && quill.getSelection();
+        if (!current) {
+          quill.setSelection(savedRange.index, savedRange.length, 'silent');
+        }
+      }
+      applyFontSize(sizePx, 'user');
+    };
+    fontSizeNumber.addEventListener('change', commitFontSize);
+    fontSizeNumber.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        commitFontSize();
+      }
+    });
+    // Prevent editor from losing track when interacting
+    fontSizeNumber.addEventListener('focus', () => {
+      if (quill) {
+        const sel = quill.getSelection();
+        if (sel) {
+          savedRange = sel;
+        }
+      }
+    });
+  }
+
+  // Sync numeric input when Quill's size picker is used
+  // (Quill emits selection-change/text-change; we also listen for toolbar format changes)
+  const sizeSelect = document.querySelector('#toolbar .ql-size');
+  if (sizeSelect) {
+    sizeSelect.addEventListener('change', () => {
+      // after Quill applies it, sync the numeric box
+      setTimeout(() => {
+        if (!quill) {
+          return;
+        }
+        const range = getCurrentRange();
+        if (!range) {
+          return;
+        }
+        const fmt = quill.getFormat(range.index, range.length || 0);
+        syncFontSizeControls(fmt.size);
+      }, 0);
+    });
+  }
+
+  // --- Table insert ---
+  const insertTableBtn = document.getElementById('insertTableBtn');
+  if (insertTableBtn) {
+    insertTableBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      insertTable();
+    });
+  }
+
+  // --- Image insert ---
+  const insertImageBtn = document.getElementById('insertImageBtn');
+  const imageFileInput = document.getElementById('imageFileInput');
+  if (insertImageBtn && imageFileInput) {
+    insertImageBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      // Save selection before dialog steals focus
+      if (quill) {
+        const sel = quill.getSelection();
+        if (sel) {
+          savedRange = sel;
+        }
+      }
+      imageFileInput.value = '';
+      imageFileInput.click();
+    });
+    imageFileInput.addEventListener('change', () => {
+      const file = imageFileInput.files && imageFileInput.files[0];
+      if (file) {
+        insertImageFromFile(file);
+      }
+      imageFileInput.value = '';
+    });
+  }
 
   newTabBtn.addEventListener('click', () => {
     createNewTab();

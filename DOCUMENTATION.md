@@ -1,6 +1,7 @@
 # Invisible Notepad — Documentation
 
 ## What it is
+
 **Invisible Notepad** is a Windows desktop note app built with Electron for creators who record or share their full screen. It lets you keep talking points visible on your monitor while hiding the note window from supported screen capture/screen sharing.
 
 This is useful when you need full-screen recording (OBS display capture, live demos, tutorials) but still want private notes/reminders on-screen.
@@ -8,6 +9,7 @@ This is useful when you need full-screen recording (OBS display capture, live de
 ---
 
 ## Key features
+
 - **Capture-hidden window (default):** Uses Electron `win.setContentProtection(true)` so the window is excluded from supported screen capture/screen sharing on Windows.
 - **Rich text editor:** Headings, bold, italic, underline, strikethrough, font size, text color, background highlight, bullet list, numbered list, checklist, blockquote, code block, links, clear formatting.
 - **Unlimited tabs:** Create, switch, rename, duplicate, reorder (drag/drop), close, and undo-close tabs.
@@ -24,6 +26,7 @@ This is useful when you need full-screen recording (OBS display capture, live de
 ---
 
 ## Requirements
+
 - **OS:** Windows 10 version 2004 (build 19041) or newer, or Windows 11 (recommended for capture exclusion support)
 - **Node.js:** 18+ recommended (for development/build)
 - **npm:** included with Node.js
@@ -33,6 +36,7 @@ This is useful when you need full-screen recording (OBS display capture, live de
 ---
 
 ## Install & run (development)
+
 ```powershell
 cd C:\Users\Onwusa\Documents\app_build_by_me\entirelyMe\InvisibleNotepad
 npm install
@@ -40,9 +44,11 @@ npm run dev
 ```
 
 ## Build (Windows)
+
 ```powershell
 npm run build
 ```
+
 Build output is created in `dist/` (NSIS installer + portable target configured).
 
 ---
@@ -50,11 +56,13 @@ Build output is created in `dist/` (NSIS installer + portable target configured)
 ## How to use
 
 ### Writing notes
+
 - Type directly in the editor.
 - Use the toolbar for formatting.
 - Use `Ctrl+S` to force-save (autosave also runs automatically).
 
 ### Tabs
+
 - **New tab:** `+`
 - **Switch tab:** click tab
 - **Rename tab:** double-click tab name
@@ -64,7 +72,9 @@ Build output is created in `dist/` (NSIS installer + portable target configured)
 - **Reorder tabs:** drag and drop tabs
 
 ### Settings (gear icon)
+
 **Window**
+
 - Always on top
 - Hide from capture
 - Start with Windows
@@ -72,15 +82,18 @@ Build output is created in `dist/` (NSIS installer + portable target configured)
 - Mini window / Normal size
 
 **Appearance**
+
 - Show toolbar
 - Compact mode (also available via top-right focus icon)
 - Frameless window (applies after restart)
 - Font size
 
 **Hotkey**
+
 - Set custom show/hide accelerator (example: `CommandOrControl+Shift+N`)
 
 **Notes & Backup**
+
 - Export current note: TXT / MD / JSON
 - Export all notes: JSON
 - Import: JSON/TXT/MD
@@ -89,9 +102,11 @@ Build output is created in `dist/` (NSIS installer + portable target configured)
 - Open backups folder
 
 **About**
+
 - Shows app version and runtime info
 
 ### Show/hide window
+
 - **Hotkey:** `Ctrl+Shift+N` (default)
 - **Tray icon:** click to show/hide
 - **Close (X):** hides to tray (app keeps running)
@@ -101,17 +116,21 @@ Quit fully from tray menu: **Quit**.
 ---
 
 ## Data storage (local)
+
 Stored in Electron user data:
+
 - `%APPDATA%\Invisible Notepad\notes\notes.json` — all tabs/notes
 - `%APPDATA%\Invisible Notepad\settings.json` — settings
 - `%APPDATA%\Invisible Notepad\backups\...` — timestamped backups
 
 ### Migration
+
 Legacy `notes/default.json` (single-note format) is migrated automatically into `notes.json` on first load.
 
 ---
 
 ## Capture-hiding details & caveats
+
 - Uses `BrowserWindow.setContentProtection(true)` (Windows capture exclusion behavior).
 - The note remains visible on your monitor but should be hidden from supported capture/share outputs.
 - **Not camera-proof:** a physical camera can still see your screen.
@@ -122,6 +141,7 @@ Legacy `notes/default.json` (single-note format) is migrated automatically into 
 ---
 
 ## Troubleshooting
+
 - **Hidden in OBS preview but visible on monitor:** expected.
 - **Hotkey conflict:** change hotkey in Settings.
 - **Need emergency hide:** use hotkey or tray hide.
@@ -131,6 +151,7 @@ Legacy `notes/default.json` (single-note format) is migrated automatically into 
 ---
 
 ## Project structure
+
 ```text
 InvisibleNotepad/
   package.json
@@ -152,4 +173,5 @@ InvisibleNotepad/
 ```
 
 ## Privacy & safety note
+
 This app is for capture privacy during recording/screen sharing. It is not a security tool (no encryption, no protection from malware/remote-admin tools/physical cameras). Test before important sessions.
