@@ -2,8 +2,6 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 
-
-
 describe('store.js', () => {
   let testDir;
 
@@ -39,11 +37,11 @@ describe('store.js', () => {
       store.saveTab(testDir, {
         tabId,
         content: { ops: [{ insert: 'Hello world\n' }] },
-        title: 'My Note'
+        title: 'My Note',
       });
 
       const notes2 = store.loadNotes(testDir);
-      const tab = notes2.tabs.find(t => t.id === tabId);
+      const tab = notes2.tabs.find((t) => t.id === tabId);
       expect(tab.title).toBe('My Note');
       expect(tab.content.ops[0].insert).toBe('Hello world\n');
     });
@@ -57,7 +55,7 @@ describe('store.js', () => {
         JSON.stringify({
           version: 1,
           updatedAt: '2026-01-01T00:00:00.000Z',
-          content: { ops: [{ insert: 'legacy note\n' }] }
+          content: { ops: [{ insert: 'legacy note\n' }] },
         }),
         'utf-8'
       );
@@ -77,7 +75,7 @@ describe('store.js', () => {
 
       expect(tab.title).toBe('New Tab');
       expect(notes.activeTabId).toBe(tab.id);
-      expect(notes.tabs.some(t => t.id === tab.id)).toBe(true);
+      expect(notes.tabs.some((t) => t.id === tab.id)).toBe(true);
     });
 
     it('generates a title when none provided', () => {
@@ -143,7 +141,7 @@ describe('store.js', () => {
 
       store.renameTab(testDir, tabId, 'Renamed Note');
       const updated = store.loadNotes(testDir);
-      const tab = updated.tabs.find(t => t.id === tabId);
+      const tab = updated.tabs.find((t) => t.id === tabId);
       expect(tab.title).toBe('Renamed Note');
     });
 
@@ -154,7 +152,7 @@ describe('store.js', () => {
 
       store.renameTab(testDir, tabId, 'a'.repeat(50));
       const updated = store.loadNotes(testDir);
-      const tab = updated.tabs.find(t => t.id === tabId);
+      const tab = updated.tabs.find((t) => t.id === tabId);
       expect(tab.title.length).toBe(40);
     });
   });
@@ -230,7 +228,7 @@ describe('store.js', () => {
       store.saveTab(testDir, {
         tabId: 'tab-restore-test',
         content: { ops: [{ insert: 'to be replaced\n' }] },
-        title: 'To Be Replaced'
+        title: 'To Be Replaced',
       });
 
       const backupResult = store.backupData(testDir);
@@ -239,12 +237,12 @@ describe('store.js', () => {
       store.saveTab(testDir, {
         tabId: 'tab-restore-test',
         content: { ops: [{ insert: 'modified after backup\n' }] },
-        title: 'Modified'
+        title: 'Modified',
       });
 
       store.restoreBackup(testDir, backupName);
       const restored = store.loadNotes(testDir);
-      const tab = restored.tabs.find(t => t.id === 'tab-restore-test');
+      const tab = restored.tabs.find((t) => t.id === 'tab-restore-test');
       expect(tab.content.ops[0].insert).toBe('to be replaced\n');
     });
   });
